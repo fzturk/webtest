@@ -1,0 +1,1907 @@
+# ClearLegalTips — Brand Experience Build Spec (v2)
+
+> **v2 changelog.** v1 was reviewed by three independent adversarial agents (technical/GLSL, reproducibility, business/SEO). They found one fatal defect, seven real technical defects, three wrong entries in the bug list, sixteen reproducibility gaps and ten canon violations. Every one is fixed below. The material changes: `next/dynamic` does not forward refs, so the handle is now passed as a `fieldRef` **prop** (v1's build animated nothing while type-checking clean); crease shading was saturating over ~75% of the sheet and is rescaled 0.50 → 0.06; the per-sheet noise seed is now gated by `uFan` so the stacked sheets stop interpenetrating; every file is now supplied verbatim, including `page.tsx`, `globals.css` and `PaperStatic`; dark theme is implemented (MASTER R1 is marked non-negotiable); the stale eight-row fee table is deleted; the "monthly cycle" claim is corrected to what is literally true; the page is `noindex` and reframed as an outreach asset rather than a marketing surface.
+
+---
+
+Build a premium scroll-driven WebGL brand experience for ClearLegalTips — a Next.js 14 App Router app whose hero is a single custom-shader "paper field": five procedurally-printed legal documents that begin as one violently creased sheet and resolve, under scroll, into a clean fanned deck. Reproduce the implementation below EXACTLY. Do not invent features, do not redesign, do not "improve" values. Every constant, file, shader line, easing window and CSS rule is approved and must be reproduced verbatim. If a value appears here, use that value. If a behaviour appears here, implement that behaviour. Treat this as a production spec, not as guidance.
+
+PART A explains intent so you never paraphrase load-bearing logic. PART B lists the exact bugs that appear when you DO paraphrase. PART C is the complete verbatim source — every file in the tree, with no blanks and no delegated files. PART D is run, verify, live preview.
+
+═══════════════════════════════════════════════════════════════════════
+1. WHAT THIS IS, AND WHAT IT IS NOT
+═══════════════════════════════════════════════════════════════════════
+
+ClearLegalTips is a US do-it-yourself legal-information site: free fill-in-the-blank templates, step-by-step filing guides, state-by-state verified data and cost calculators. 167 published articles, WordPress.com Atomic, YMYL category.
+
+This build is its **outreach and pitch asset** — a single `noindex` route, on its own subdomain, whose audience is journalists, partner sites, guest-post hosts and prospective advertisers. Those people arrive from a link in an email, on a desktop, and decide whether the operation looks credible in a few seconds. It carries one idea:
+
+> *A legal problem arrives crumpled. It leaves as a clean copy you can hold.*
+
+**It is NOT** a replacement for the homepage, NOT a search landing page, NOT an SEO surface, and NOT a place any article content is reproduced. It is `noindex, nofollow`. It carries no JSON-LD, and that is deliberate: structured data exists to earn rich results and AI citations, and a `noindex` page can earn neither. Do not add any.
+
+This framing decides several things that would otherwise be mistakes. Because the audience is desktop-first and link-referred, a 480px floor on the WebGL tier is acceptable. Because it is `noindex`, it cannot cannibalise the homepage or dilute a brand query. Because it reproduces no article data, it cannot go stale against the live site. Hold onto this framing; it is why the spec looks the way it does.
+
+═══════════════════════════════════════════════════════════════════════
+2. HOSTING — DECIDED, NOT DEFERRED
+═══════════════════════════════════════════════════════════════════════
+
+clearlegaltips.com runs on WordPress.com Atomic and cannot host a Next.js server application. The target is therefore a separate host — `experience.clearlegaltips.com` or equivalent — serving this app with `noindex, nofollow` on every response.
+
+You are building and verifying LOCALLY. Do not deploy. Do not edit any WordPress file, do not touch any mu-plugin, do not call the WordPress REST API, and do not modify anything in the existing site repository. Your entire output lives inside the new project directory you create. Record the measured build numbers in README.md and stop there.
+
+═══════════════════════════════════════════════════════════════════════
+3. TECH STACK (strict)
+═══════════════════════════════════════════════════════════════════════
+
+- Next.js 14.2.x (App Router, NOT Pages Router)
+- React 18.3.x · TypeScript 5.6.x
+- three 0.169.x · @react-three/fiber 8.17.x
+- @react-three/drei 9.114.x — ONLY `PerspectiveCamera`. Import nothing else from drei.
+- gsap 3.12.x with ScrollTrigger · lenis 1.1.x
+- Plain CSS in `app/globals.css`. No Tailwind, no CSS-in-JS, no preprocessor, no CSS modules.
+- npm
+
+No other libraries. No postprocessing, no `three/examples` imports, no icon packs, no font packages, no analytics, no state manager.
+
+Fonts: system stack only, mirroring the live site's performance law. No Google Fonts, no `next/font`.
+
+═══════════════════════════════════════════════════════════════════════
+4. REQUIRED ASSETS — THERE ARE NONE
+═══════════════════════════════════════════════════════════════════════
+
+Zero binary assets. No images, models, HDRs, textures or video. The documents in the hero are drawn procedurally by the fragment shader — title bar, ruled body lines of pseudo-random length, a signature line with a hand-drawn mark, and a seal ring — from `step`, `smoothstep` and a hash.
+
+This is deliberate, not a placeholder. It removes the largest reproduction liability (a missing or wrongly-encoded asset) and guarantees the hero renders identically everywhere. Do not "improve" it with stock photography, a paper texture, a noise PNG or a GLB. `public/` stays empty.
+
+═══════════════════════════════════════════════════════════════════════
+5. FILE TREE — complete, and every file is supplied verbatim in PART C
+═══════════════════════════════════════════════════════════════════════
+
+```
+clt-experience/
+├── package.json
+├── next.config.mjs
+├── tsconfig.json
+├── .gitignore              node_modules/ .next/ out/ build/ .DS_Store *.log .env*.local .vercel next-env.d.ts
+├── README.md               you write this last, from the measured numbers
+├── app/
+│   ├── layout.tsx
+│   ├── page.tsx            SERVER component — all copy, all markup
+│   └── globals.css
+├── components/
+│   ├── HeroStage.tsx       "use client" — Lenis, the one pinned ScrollTrigger, tier resolution
+│   ├── PaperFieldClient.tsx "use client" — next/dynamic({ssr:false}) boundary
+│   ├── PaperField.tsx      "use client" — R3F Canvas + the instanced paper mesh
+│   ├── PaperStatic.tsx     CSS-only fallback deck, no canvas
+│   └── ThemeToggle.tsx     "use client" — light/dark switch
+├── lib/
+│   ├── paperShader.ts      vertex + fragment GLSL
+│   ├── scrollPhases.ts     every scroll constant
+│   ├── content.ts          every string and link on the page
+│   └── capability.ts       tier + theme detection
+└── public/                 empty
+```
+
+Nothing else. No `hooks/`, no `utils.ts`, no `types/`, no test suite.
+
+═══════════════════════════════════════════════════════════════════════
+6. DESIGN TOKENS AND LAWS (from the live site's design canon)
+═══════════════════════════════════════════════════════════════════════
+
+These are production tokens. They are not suggestions. Both themes are mandatory.
+
+```
+LIGHT                          DARK  (html[data-clt-theme="dark"])
+--clt-navy       #1C2B4A       --clt-navy       #C9D6EE   (heading colour)
+--clt-navy-600   #243A63       --clt-navy-600   #E2EAF7
+--clt-crimson    #C0392B       --clt-crimson    #C0392B   (identical in both)
+--clt-crimson-700 #A93226      --clt-crimson-700 #A93226
+--clt-bg         #F6F6F7       --clt-bg         #12151C
+--clt-surface    #FFFFFF       --clt-surface    #1B1F27
+--clt-surface-2  #F2F3F5       --clt-surface-2  #20242D
+--clt-border     #E4E5E9       --clt-border     #2C3140
+--clt-ink        #111111       --clt-ink        #F0F2F6
+--clt-onnavy     #FFFFFF       --clt-onnavy     #FFFFFF
+```
+
+Shape and motion, identical in both themes:
+```
+--clt-r-sm 8px  --clt-r-md 12px  --clt-r-lg 16px  --clt-r-pill 999px
+--clt-dur 200ms  --clt-ease cubic-bezier(.25,.1,.25,1)
+--clt-sp-1 4px  -2 8px  -3 12px  -4 16px  -5 24px  -6 32px  -7 48px  -8 64px
+```
+
+**TYPOGRAPHY LAWS — non-negotiable, inherited from the live site:**
+
+- **T1 — no grey text, in either theme.** Body, list, meta, caption and footnote text is `--clt-ink`. Colours like #555/#666/#777, and `rgba(255,255,255,.6)` on dark, are forbidden. Secondary hierarchy comes from smaller size (0.8125rem) or 600 weight, never from a faded colour. `opacity` is forbidden as a *permanent* hierarchy device; it is allowed only as a transient entrance transition.
+- **T2 — no red text.** Crimson appears only as button fill (white text on it), a box accent rule, or an icon fill. Link colour and hover are never crimson.
+- **T3 — headings use `--clt-navy`** (which is the light navy in light theme and the pale blue in dark). White text on a filled button is allowed.
+- **T4 — gold is never a text colour.** This build uses no gold at all.
+- **T5 — links are `--clt-navy` + underlined**, `text-underline-offset: 3px`; hover is `--clt-navy-600` with a thicker underline. On the navy footer surface, links are `--clt-onnavy` at full opacity with the same underline treatment — never a faded white.
+
+**MOTION LAWS:**
+
+- **M1** — hover transforms capped at `scale(1.02)` or `translateY(-2px)`, 150–300ms, `--clt-ease`.
+- **M2** — every animated rule is disabled under `prefers-reduced-motion: reduce`.
+- **M3** — scroll-linked animation uses `transform` and `opacity` only. Never animate `top`, `left`, `width`, `height`, `margin` or `filter` on scroll.
+
+**ACCESSIBILITY LAWS:**
+
+- **A1** — contrast ≥4.5:1 for every text pair, in BOTH themes.
+- **A2** — `:focus-visible` shows a 2px `--clt-navy` outline at 2px offset on every interactive element. This is required and is not audited by Lighthouse, so verify it by hand.
+- **A3** — every interactive target is ≥44×44px with ≥8px spacing. The index rows, ledger link, download rows, footer links and theme toggle all obey this.
+- **A4** — heading order never skips. This page's order is fixed: one `<h1>` in the hero, one `<h2>` per section, `<h3>` only inside `#downloads`.
+
+**ICON LAW: İ1** — no emoji anywhere, in UI or copy. Inline SVG only, 16–20px, `stroke="currentColor"`, `stroke-width="2"`.
+
+**Hero scene palette** — the only colours the WebGL scene may use, and they follow the theme:
+
+```
+            LIGHT       DARK
+paper       #FAFAFB     #20242D
+ink         #1C2B4A     #C9D6EE
+accent      #C0392B     #C0392B
+clear       #F6F6F7     #12151C     (renderer clear colour; MUST equal --clt-bg exactly)
+```
+
+═══════════════════════════════════════════════════════════════════════
+7. THE HERO — EXACT GEOMETRY AND TIMELINE (load-bearing)
+═══════════════════════════════════════════════════════════════════════
+
+**DOM order inside `<section className="hero">` is fixed and matters for both paint order and hit-testing:**
+
+1. `<HeroStage />` — renders `.hero-stage` (`position: absolute; inset: 0; z-index: 0`) holding the canvas at Tier 1, or `<PaperStatic />` at Tier 2/3. There is no wrapper div around it; `.hero-stage` resolves its `inset: 0` directly against `.hero`.
+2. `<h1 className="hero-title">` — `z-index: 2`. **Outside `.hero-copy`, and never animated.** It is the LCP element and must be painted and stay painted.
+3. `.hero-copy` — the supporting paragraph and the CTA. `z-index: 2`. `pointer-events: none` on the wrapper, `pointer-events: auto` on the CTA.
+4. `.hero-cue` — the scroll cue. `z-index: 2`, `pointer-events: none`.
+5. `.hero-legend` — the five-item caption row naming each fanned sheet. `z-index: 2`, `pointer-events: none`.
+
+`.hero` is `position: relative; height: 100svh; overflow: hidden; background: var(--clt-bg)`. The canvas is `position: absolute` — **never** `position: fixed` (PART B BUG 4).
+
+**SELECTOR CONTRACT.** `HeroStage.tsx` reaches these five elements with `document.querySelector`, and if any lookup fails it returns early and the hero silently never pins:
+
+| Selector | Rendered by | Required |
+|---|---|---|
+| `.hero` | `page.tsx` | the pinned section |
+| `.hero-copy` | `page.tsx` | reveal target |
+| `.hero-cue` | `page.tsx` | fade target |
+| `.hero-legend` | `page.tsx` | reveal target |
+| `.hero-stage canvas` | `PaperField` | verification target |
+| `[data-reveal]` | `page.tsx` | one per section heading and per row in §1, §3, §4 — never inside `.hero`, never on §5 |
+
+`gsap.context()` is called with **no scope argument** in both effects. The four hero elements are outside `HeroStage`'s own subtree, so a scope would silently break any gsap selector-string target. Never add one, and never convert these `document.querySelector` calls to gsap selector strings.
+
+**ONE ScrollTrigger for the pinned hero:**
+
+```
+trigger: ".hero"
+start:   "top top"
+end:     () => `+=${window.innerHeight * PIN_VIEWPORTS}px`     // MUST be a function
+pin:     true
+pinSpacing: true
+scrub:   1
+invalidateOnRefresh: true
+onRefresh: (self) => fieldRef.current?.update(self.progress)
+```
+
+`end` MUST be a function. A literal is evaluated once and `invalidateOnRefresh` cannot recompute it, so a resize leaves the pin measured against the old viewport. `onRefresh` exists because the lazy scene chunk resolves *after* the trigger is built, so without it the scene sits at its JSX defaults until the visitor scrolls.
+
+**CONSTANTS (final — do not tune):**
+
+```
+PIN_VIEWPORTS   4        (v1 used 5; shortened after review — four viewports is
+                          already a long hold for a link-referred visitor)
+SHEETS          5
+FAN_ANGLE       0.30     radians of yaw between adjacent sheets at full fan
+FAN_RADIUS      2.60     world units; the arc the sheets sit on
+DRAG_LIMIT      0.55     radians of manual yaw either side of centre
+DRAG_RETURN     0.055    per-60Hz-frame decay, applied ONLY when not dragging
+DRAG_SENSITIVITY 0.0042
+TOUCH_SLOP      8        px before a touch pointer is claimed as a drag
+CAMERA_FOV      34
+CAMERA_Z_START  4.20 · CAMERA_Z_NEAR 3.40 · CAMERA_Z_FAR 5.60
+SEG_DESKTOP     [96, 128]   plane subdivisions
+SEG_MOBILE      [48, 64]
+DPR_DESKTOP     [1, 1.75] · DPR_MOBILE [1, 1.25]
+```
+
+**PHASE WINDOWS.** Every scroll-driven value is a clamped, eased remap of the single pin progress `p ∈ [0,1]`, defined once in `lib/scrollPhases.ts` and nowhere else:
+
+```
+UNCREASE   p 0.06 → 0.42   uCrumple 1 → 0    power2.inOut
+INK        p 0.34 → 0.58   uInk     0 → 1    power1.out
+FAN        p 0.60 → 0.88   uFan     0 → 1    power2.inOut
+```
+
+INK deliberately starts (0.34) before UNCREASE ends (0.42). The printing must begin resolving while the last creases relax — if the ink waits for a flat sheet, the flattening reads as a separate, pointless event.
+
+The whole timeline is C0 and C1 continuous at every window boundary, because `easeInOut` has zero slope at both ends. Do not shift a boundary without re-checking that.
+
+**SCENE VALUES, written every frame from the same `p`:**
+
+```
+camera.position.z = p <= 0.42 ? lerp(4.20, 3.40, easeInOut(p / 0.42))
+                              : lerp(3.40, 5.60, easeInOut(clamp01((p - 0.42) / 0.58)))
+group.rotation.x  = lerp(0.30, 0.0, easeInOut(clamp01(p / 0.42)))
+baseYaw           = p <= 0.42 ? lerp(-0.62, 0.0, easeInOut(clamp01(p / 0.42)))
+                              : lerp(0.0, 0.20, easeInOut(phase(p, 0.60, 0.88)))
+group.rotation.y  = baseYaw + dragYaw          // two independent accumulators
+group.position.y  = lerp(0.0, -0.10, clamp01((p - 0.60) / 0.40))
+```
+
+`dragYaw` is written ONLY by the pointer handlers and is never read or reset by the scroll path (PART B BUG 6).
+
+**DOM REVEALS**, driven by the same trigger with `gsap.set`, never a nested tween:
+
+```
+.hero-copy    opacity 0→1, y 24→0   over p 0.44 → 0.62
+.hero-cue     opacity 1→0           over p 0.00 → 0.10
+.hero-legend  opacity 0→1, y 16→0   over p 0.78 → 0.94
+```
+
+`.hero-title` appears in none of these. It is painted by the server, never touched by JavaScript, and is the LCP element.
+
+═══════════════════════════════════════════════════════════════════════
+8. THE PAPER SHADER — WHY EACH PIECE EXISTS
+═══════════════════════════════════════════════════════════════════════
+
+ONE `THREE.Mesh`, ONE `InstancedBufferGeometry`, ONE `ShaderMaterial`, five instances, one draw call. **No lights are added to the scene at all** — the material is unlit and self-shaded from the displacement gradient, which is cheaper than a lit path and, more importantly, deterministic across GPUs and driver versions.
+
+**VERTEX STAGE, in order:**
+
+1. Read `aIndex` (0–4), the per-instance attribute.
+2. Derive the noise seed as `aIndex * 17.0 * uFan`. The `uFan` factor matters: while the sheets are stacked (`uFan = 0`) all five share seed 0 and therefore crease *identically*, so they read as one sheet separated only by the 0.006 depth offset. Give them independent seeds while stacked and they interpenetrate visibly, because the crease displacement spans roughly ±0.25 world units against a 0.006 separation. By the time `uFan` rises above 0, `uCrumple` is already 0, so the seed change has no visual effect.
+3. Contract the sheet in X/Y by `mix(1.0, 0.78, amp)`. Crumpled paper occupies less area than a flat sheet; this is what sells the ball-to-sheet transition.
+4. Evaluate a three-octave **ridged** noise field, `1.0 - abs(snoise(p))` per octave at 1.6 / 3.7 / 7.9 with weights 0.55 / 0.30 / 0.15. Ridged, not fBm — paper does not undulate smoothly, it creases along sharp lines, and `1 - |noise|` produces exactly those ridges.
+5. Displace along +Z by `(creases - 0.55) * 0.42 * amp`, where `amp = uCrumple * uCrumple`. Squaring lets the last fifth of the flattening resolve almost to nothing, which is what makes the final state read as genuinely flat.
+6. Add a large low-frequency fold so the sheet has silhouette, not just surface.
+7. Compute a one-sided gradient of the crease field (one extra field evaluation at offset 0.05) and pass it as `vShade`. This replaces `dFdx`/`dFdy` shading entirely, so the material needs no derivatives extension and compiles identically on WebGL1 and WebGL2.
+8. Place the instance: rotate about Y by `(aIndex - 2) * FAN_ANGLE * uFan`, then offset onto the arc by `sin(ang) * FAN_RADIUS` in X and `(cos(ang) - 1) * FAN_RADIUS` in Z. At `uFan = 0` the angle is 0 and both offsets vanish.
+9. Always add `aIndex * 0.006` to Z, independent of `uFan`, so the coplanar sheets never z-fight while stacked.
+
+**FRAGMENT STAGE — the procedural document**, in UV space (0..1, Y up), plane aspect 1 : 1.3:
+
+```
+margin left    0.14
+title bar      rect (0.14, 0.885) → (0.58, 0.923)   ink
+subtitle rule  rect (0.14, 0.856) → (0.38, 0.862)   accent
+body lines     first baseline 0.812, step 0.0345, 17 lines
+               length 0.30 + hash(seed) * 0.42 ; 10% blank ; thickness 18% of step
+signature rule rect (0.14, 0.152) → (0.46, 0.156)   ink
+signature mark two-frequency sine ribbon at y ≈ 0.200, x 0.16 → 0.40
+seal ring      centre (0.735, 0.185), outer r 0.078, inner r 0.062, accent
+```
+
+The hash seed folds in `vIndex`, so the five documents have visibly different line rhythms once fanned. `uInk` multiplies every printed element, so the page starts blank and fills in.
+
+**Shading scale.** The crease gradient's magnitude was measured across a 220×220 sample grid at `amp = 1`: median `abs(vShade) ≈ 1.98`, p90 ≈ 5.19. The fragment multiplier is therefore **0.06**, giving roughly 12% darkening at the median and 31% at p90, with saturation under 3%. v1 used 0.50, which saturated the clamp over 73–75% of the surface and rendered the "near-white paper" as flat #B8B8B8. Do not raise it.
+
+Finish order: mix ink over paper, mix accent over that for the subtitle rule and seal, darken by the crease gradient, apply a 3% edge vignette, then `#include <colorspace_fragment>` as the final statement (PART B BUG 1).
+
+═══════════════════════════════════════════════════════════════════════
+9. CAPABILITY GATING — THE HARD RULE
+═══════════════════════════════════════════════════════════════════════
+
+**Every word of copy lives in server-rendered DOM.** No headline, paragraph, list item or link is ever drawn into the canvas or injected by client JavaScript. `app/page.tsx` is a SERVER component. View-source shows the complete text of the page.
+
+**Three tiers**, resolved on the client and re-resolved live whenever the reduced-motion setting or the viewport crosses 480px:
+
+- **Tier 1 — full.** Reduced motion off AND WebGL available AND viewport ≥480px. Canvas mounts; the pin and scrub run.
+- **Tier 2 — static.** Reduced motion on, or no WebGL, or viewport <480px. No canvas is created, no three code path executes, no pin is made. `PaperStatic` renders in its place: a CSS fanned deck of five documents in their final resting state.
+- **Tier 3 — no JS.** The server HTML already contains `PaperStatic` and every section, unpinned and readable.
+
+Tier 3 works for free because `HeroStage` initialises `tier` to `"static"`, so both the server render and the first hydration render take the `PaperStatic` branch.
+
+**The resting-state law, stated precisely** (v1 stated it too loosely and contradicted itself on `.hero-cue`):
+
+> The stylesheet's resting state is the state a Tier-2 or Tier-3 visitor should see. For entrance reveals — `.hero-copy`, `.hero-legend`, `[data-reveal]` — that is the FINAL state (`opacity: 1`). For `.hero-cue`, which is an *exit* animation, it is the START state (`opacity: 1`). Nothing in the stylesheet is ever `opacity: 0`. JavaScript, only after confirming Tier 1, moves elements backwards to their start state with `gsap.set` and then animates forward.
+
+**The 480px floor is intentional.** Phones get `PaperStatic`. For a link-referred desktop audience that is the correct trade; for a search-referred mobile audience it would not be, which is one more reason this page is not a search surface. If the framing in section 1 ever changes, this line has to be revisited first.
+
+**Performance budget, enforced at verification time:**
+
+```
+Route / First Load JS      ≤ 145 kB     (record the measured figure)
+Lazy scene chunk           ≤ 480 kB
+Blocking CSS               ≤ 14 kB
+LCP element                the hero <h1>, server-rendered, never animated
+Lighthouse mobile A11y     100
+Lighthouse mobile Perf     ≥ 85
+```
+
+The 145 kB figure accounts for what actually ships in the initial chunk: Next 14's App Router baseline (~87–90 kB) plus gsap core, ScrollTrigger and Lenis (~45 kB), which `HeroStage` imports statically. Only three/R3F/drei are behind the dynamic boundary. A figure in the hundreds of kB means the dynamic split failed; a figure of 130–145 kB is expected and correct. v1 asserted 110 kB, which is unreachable with this architecture and would have sent a builder chasing a non-existent bug.
+
+Lighthouse is a floor, not the standard. The live site's actual bar is axe-core across light and dark, 0 critical and 0 serious. Run axe on both themes before you claim accessibility parity.
+
+═══════════════════════════════════════════════════════════════════════
+10. THE EDITORIAL SECTIONS
+═══════════════════════════════════════════════════════════════════════
+
+All copy is in `lib/content.ts` and rendered by the server component. Section order is fixed and the literal strings are in PART C — do not paraphrase them.
+
+- **§1 `#practice`** — a five-row numbered index of the real hubs, not a card grid. `3.5rem | 1fr | 14rem` on desktop, collapsing to `2.6rem | 1fr` under 1000px with the meta on a second line. Hairline rule between rows. Each row is a link to the live hub, minimum height 64px.
+- **§2 `#data`** — one paragraph and one link to the live LLC-filing-fees data page. v1 embedded an eight-row sample of state fees; that is deleted. Reproducing a stale subset of a maintained 51-row page under the same brand is the exact failure this site's monthly fact-check exists to prevent. One sentence and one link make the same point and cannot rot.
+- **§3 `#downloads`** — three `<h3>` rows describing the download model: no email gate, Word and PDF together, plain-English instructions inside every file. One crimson pill CTA to the templates hub. The word "free" is never qualified with an asterisk.
+- **§4 `#method`** — the E-E-A-T block, and every sentence must be literally true. It states what actually happened: in August 2026 all 167 published articles were re-checked against primary sources, sources are named and linked at the foot of each article, the site is published by ClearLegalTips and reviewed by a named editor, and it is information rather than legal advice. It does **not** claim a recurring monthly cycle — one round has run.
+- **§5 `#disclosure`** — the FTC affiliate disclosure, in full sentences, at body size, never collapsed, never faded, never carrying `data-reveal`.
+- **§6 `footer`** — navy surface with the approved curved-top-card treatment (`border-radius: 16px 16px 0 0` plus a 1px inner top highlight at `rgba(255,255,255,.06)`). A full-bleed thick gradient band as a section transition is forbidden — it was tried on the live site and reverted.
+
+**Copy rules:** no superlatives, no "trusted by thousands", no invented statistics, no testimonials, no fake counts. Every number on this page must be one you can point at on the live site. Where you are unsure of a number, write the sentence without it.
+
+═══════════════════════════════════════════════════════════════════════
+11. RESPONSIVE CONTRACT
+═══════════════════════════════════════════════════════════════════════
+
+Breakpoints, reconciled between CSS and JS so there is no off-by-one:
+
+```
+desktop / tablet   CSS @media (max-width: 1000px)   JS matchMedia("(max-width: 1000px)")
+mobile render      CSS @media (max-width: 760px)    JS matchMedia("(max-width: 760px)")
+tier-2 floor       CSS @media (max-width: 479px)    JS matchMedia("(max-width: 479px)")
+```
+
+- ≥1001px: index rows three columns; hero copy in a `max-width: 46ch` column at lower left; legend a five-item row.
+- 761–1000px: index rows drop the third column; hero copy centres.
+- 480–760px: legend wraps; canvas uses `SEG_MOBILE` and `DPR_MOBILE`.
+- ≤479px: Tier 2, no canvas.
+
+`100svh` everywhere, never `100vh`. No horizontal scroll at any breakpoint. `.hero-stage canvas { touch-action: pan-y; }` is in `globals.css` — a touch pointer is only claimed as a drag after 8px AND only when `|dx| > |dy|`; `preventDefault()` is never called on a vertical gesture.
+
+═══════════════════════════════════════════════════════════════════════
+12. NON-NEGOTIABLES
+═══════════════════════════════════════════════════════════════════════
+
+- The phase windows, fan constants and camera constants in §7 are final.
+- ONE ScrollTrigger for the pinned hero. ONE Lenis instance. The `[data-reveal]` reveals use one `scrollTrigger` per element, exactly as written in `HeroStage`'s second effect — not `ScrollTrigger.batch`. Nothing below the hero is ever pinned.
+- No React state in any scroll path. `useState` for `tier` and `theme` is fine — those change on mount and on media-query change, never inside `onUpdate` or `useFrame`.
+- Exactly ONE WebGL context on the page, ever.
+- The renderer clear colour equals `--clt-bg` for the active theme, exactly.
+- No shadows, no lights, no postprocessing, no tone mapping. The material is unlit by design.
+- `mesh.frustumCulled = false`.
+- Every effect returns a full cleanup: `ctx.revert()`, `gsap.ticker.remove(raf)`, `lenis.destroy()`, media-query listener removal, `geometry.dispose()`, `material.dispose()`.
+- All external links carry `rel="noopener"`. There are no affiliate links in this build — no `/go/` link, no `rel="sponsored"`.
+- Never write "legal advice" as something this site provides.
+- `noindex, nofollow` on the route. No JSON-LD.
+
+═══════════════════════════════════════════════════════════════════════
+PART B — COMMON REPRODUCTION FAILURES
+═══════════════════════════════════════════════════════════════════════
+
+Ordered by cost. Every entry here has been verified against three r169 / Next 14.2.15 source; v1 shipped three entries whose stated cause was wrong, and those are corrected.
+
+**BUG 1 — THE ENTIRE SCENE NEVER ANIMATES, AND `tsc` PASSES CLEAN.**
+Cause: passing the imperative handle to a `next/dynamic` component with `ref=`. In Next 14.2.15 the value returned by `dynamic()` is a plain function component, not `React.forwardRef` — it renders `<Lazy {...props} />`, and React 18 strips `ref` out of props before a function component is invoked. The ref never reaches `React.lazy`, never reaches `useImperativeHandle`. `fieldRef.current?.update(p)` then optional-chains into `undefined` on every scroll frame: `uCrumple` stays 1, `uInk` stays 0, `uFan` stays 0, the camera never dollies. `npx tsc --noEmit` passes, because `dynamic<P>` infers `P & RefAttributes<T>`. The only signal is a dev-only console warning.
+FIX: pass the handle as an ordinary prop named `fieldRef`, which `{...props}` does carry through. `PaperFieldClient` and `PaperField` both take `fieldRef`; only the inner `Scene` uses `forwardRef` + `useImperativeHandle`.
+VERIFY: `document.querySelector(".hero-stage canvas")` exists, then scroll to 50% of the pin and confirm the sheet is flat and printed. If it is still creased and blank, the ref is dropped.
+
+**BUG 2 — THE "NEAR-WHITE PAPER" RENDERS AS FLAT MID-GREY.**
+Cause: the crease-shading multiplier saturating its clamp. With `vShade = (cr2 - cr) / 0.05`, the `/0.05` multiplies the crease difference by 20; measured median `abs(vShade)` is ≈1.98 and p90 ≈5.19. A multiplier of 0.50 therefore rails the clamp over ~75% of the surface, giving linear 0.956 × 0.5 → **#B8B8B8** with hard binary speckle where the gradient happens to dip.
+FIX: `col *= 1.0 - clamp(abs(vShade) * 0.06, 0.0, 0.35);` — 12% darkening at the median, 31% at p90, saturation under 3%.
+NOTE: PART D's colour check samples at p = 0.50, where `amp = 0` and `vShade = 0`, so it is blind to this. Judge it from the scroll-0 screenshot.
+
+**BUG 3 — THE FIVE STACKED SHEETS INTERPENETRATE AND SHOW INTERSECTION SEAMS.**
+Cause: `float seed = aIndex * 17.0;` giving five decorrelated crease fields while the sheets are still stacked. Measured Z excursion per sheet is about ±0.25 world units once `fold` is included — roughly 40× the 0.006 separation, and with `side: DoubleSide` they slice through each other for the whole `p ∈ [0, 0.42]` window.
+FIX: `float seed = aIndex * 17.0 * uFan;`. Harmless, because `uCrumple` is already 0 before `uFan` leaves 0.
+
+**BUG 4 — THE PAPER RENDERS MUDDY GREY OR BLOWN OUT.**
+Cause: a colour-space mismatch. In three r152+, `ColorManagement` is on by default, so `new THREE.Color("#FAFAFB")` stores LINEAR values (~0.956), not the sRGB 0.98 you typed. A `ShaderMaterial` does not get the output conversion for free.
+FIX, exactly one way: build the palette with `new THREE.Color(hex)`, do all shader math in linear, and make `#include <colorspace_fragment>` the LAST statement in `main()`. Three's `WebGLProgram` emits `linearToOutputTexel` into the non-raw fragment prefix, so the chunk resolves. Leave `renderer.outputColorSpace` at its default.
+VERIFY, with the correct landmarks: the blank right margin of the flat sheet must be within ±3 per channel of **#FAFAFB**. Omitting the include writes linear 0.956 straight out → **#F4F4F5**. Converting twice → **#FDFDFD**. (v1 quoted #F0F0F2 and #FFFFFF; both were wrong, and #FDFDFD would have read as a borderline pass.)
+
+**BUG 5 — THE MESH VANISHES WHEN THE CAMERA DOLLIES OR THE FAN OPENS.**
+Cause: frustum culling against a bounding sphere computed from the undisplaced plane. The vertex shader pushes geometry up to 0.4 units out and the fan translates instances up to 1.5 units sideways, none of which three knows about. The symptom is view-angle dependent and looks like a shader bug.
+FIX: `mesh.frustumCulled = false`. Do not inflate `geometry.boundingSphere` instead — the displacement is animated and any static sphere is wrong somewhere in the timeline.
+
+**BUG 6 — THE FAN SNAPS BACK THE INSTANT YOU RELEASE A DRAG.**
+Cause: the scroll path writing straight to `group.rotation.y`, so the next scroll frame overwrites the drag.
+FIX: `group.rotation.y = baseYaw + dragYaw`. The scroll path writes ONLY `baseYaw`; drags accumulate ONLY into `dragYaw`, clamped to ±`DRAG_LIMIT`. The scroll path never reads or resets `dragYaw`.
+
+**BUG 7 — THE DRAG FIGHTS THE FINGER, AND ITS RANGE HALVES ON A 120 Hz DISPLAY.**
+Cause: decaying `dragYaw` unconditionally in `useFrame`, with no delta-time term. During a drag the steady state becomes `v × DRAG_SENSITIVITY / DRAG_RETURN` where `v` is pixels **per frame** — so the same 300 px/s gesture yields 0.38 rad at 60 Hz and 0.19 rad at 120 Hz, and a slow deliberate drag bleeds away as fast as it accumulates.
+FIX: gate the decay on an `isDragging` ref, and normalise it: `dragYaw *= Math.pow(1 - DRAG_RETURN, Math.min(dt, 0.1) * 60)`.
+
+**BUG 8 — TOUCH DRAG JUMPS ~0.25 rad ON THE FIRST CLAIMED FRAME.**
+Cause: `lastX` still holding the touchdown position when the 8px claim finally fires. A fast swipe can travel 40–80px between two `pointermove` events, so the whole pre-claim displacement lands in one frame.
+FIX: reset `lastX = e.clientX` at the moment of claiming, and `return` before applying any delta.
+
+**BUG 9 — THE SCENE SITS IN THE WRONG POSE AT SCROLL 0.**
+Cause: every scene value being written only inside `update(p)`, which runs only from `onUpdate`. ScrollTrigger does not guarantee an `onUpdate` at progress 0, and the lazy chunk resolves after the trigger is built anyway.
+FIX, both halves: give the JSX its p = 0 pose directly (`rotation-x={0.30}`, `rotation-y={-0.62}`, camera `z = 4.20`, `uCrumple: 1`, `uInk: 0`, `uFan: 0`) and initialise `baseYaw` to `-0.62`, since `useFrame` writes `rotation.y` every frame; and add `onRefresh: (self) => fieldRef.current?.update(self.progress)` to the trigger so a resize or a late chunk resolves into the right pose.
+
+**BUG 10 — THE CANVAS IS 0px TALL AND THE HERO IS BLANK.**
+Cause: an extra wrapper div between `.hero` and `.hero-stage`. R3F sizes its canvas to the container; if `.hero-stage`'s `inset: 0` resolves against an auto-height wrapper, the canvas gets zero height. v1 had exactly this hazard with an undocumented `.hero-mount` div.
+FIX: `HeroStage` returns `.hero-stage` (or `PaperStatic`) with no wrapper, and `.hero-stage` is `position: absolute; inset: 0` against `.hero`, which is `position: relative`.
+VERIFY: at 40% through the pin, `document.querySelector(".hero-stage canvas").getBoundingClientRect()` must have `top` within 1px of 0 and a non-zero `height`.
+
+**BUG 11 — THE CANVAS DETACHES FROM THE PINNED SECTION AND SCROLLS AWAY.**
+Cause: `position: fixed` on the canvas or its wrapper. ScrollTrigger's pin wraps the section in a pin-spacer and transforms it; a transformed ancestor makes `position: fixed` resolve against that ancestor instead of the viewport.
+FIX: `position: absolute; inset: 0`. The pin does the sticking.
+
+**BUG 12 — A FRAME HITCH EVERY TIME THE SHEET FLATTENS.**
+Cause: a React state setter called from inside `onUpdate`; or mounting the canvas lazily when the visitor reaches the hero, so shader compilation lands mid-scroll; or driving uniforms through R3F props that change per frame.
+FIX: mount the canvas as soon as Tier 1 is resolved, and drive everything afterwards through `useImperativeHandle` — `update(p)` writes `material.uniforms.*.value` and `group.rotation.*` directly and never touches React.
+
+**BUG 13 — THE `PaperStatic` DECK AND THE CANVAS ARE BOTH ON SCREEN.**
+Cause: rendering `PaperStatic` from `page.tsx` and the canvas from `HeroStage`, with no mechanism to suppress one. There is no CSS selector that reaches a preceding sibling.
+FIX: `PaperStatic` is the `else` branch of `HeroStage`'s ternary. One component owns the choice, and because `tier` initialises to `"static"` the server HTML contains the deck, satisfying Tier 3.
+
+**BUG 14 — THE HERO SEAM: A FAINT RECTANGLE EDGE AROUND THE CANVAS.**
+Cause: the renderer's clear colour not matching `--clt-bg`, or an `alpha: true` canvas compositing over a slightly different CSS background — and, after a theme switch, a clear colour that was set once on mount and never updated.
+FIX: `gl={{ alpha: false }}`, `gl.setClearColor(themeClear, 1)` inside an effect keyed on the active theme, and the same value on the section's CSS background.
+
+**BUG 15 — SCROLLING ANYWHERE ON THE PAGE SPINS THE SHEETS.**
+Cause: a `wheel` listener on `window`. There is none in this build. Rotation comes from pin progress and pointer drag, nothing else.
+
+**BUG 16 — THE PAGE IS BLANK WITH JAVASCRIPT DISABLED, OR SECTIONS NEVER APPEAR FOR A REDUCED-MOTION VISITOR.**
+Cause: shipping entrance animations as `opacity: 0` in CSS and relying on JS to reveal them.
+FIX: the resting-state law in §9. Nothing in the stylesheet is ever `opacity: 0`; JS moves elements backwards only after confirming Tier 1.
+VERIFY: `curl -s http://localhost:3000/ | grep -c "opacity:0"` must return 0, and the served HTML must contain every section's text.
+
+**BUG 17 — THE SHEET LOOKS LIKE A NOISY FLAT PLANE, NOT CRUMPLED PAPER.**
+Cause: plain fBm instead of ridged noise, and/or omitting the XY contraction. All four elements — ridged octaves, the weights, the contraction, and the low-frequency fold — are needed together.
+
+**BUG 18 — "TOO MANY ACTIVE WEBGL CONTEXTS" AFTER A FEW TIER SWITCHES.**
+Cause: React StrictMode double-invoking effects, plus a WebGL capability probe that creates a context and never releases it.
+FIX: full cleanup in every effect, and `gl.getExtension("WEBGL_lose_context").loseContext()` on the probe canvas. The tier switch must genuinely unmount the `<Canvas>`, not hide it with `display: none`.
+
+**BUG 19 — THE FOOTER'S LEGAL ANCHOR DOES NOTHING.**
+Cause: the pre-hydration `window.scrollTo(0,0)` guard firing on a load that carried a `#disclosure` fragment, and defeating it.
+FIX: guard the reset — only reset when `location.hash` is empty.
+
+═══════════════════════════════════════════════════════════════════════
+PART C — EXACT FILES (complete tree, no blanks, no delegation)
+═══════════════════════════════════════════════════════════════════════
+
+──── package.json ────
+```json
+{
+  "name": "clt-experience",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@react-three/drei": "^9.114.0",
+    "@react-three/fiber": "^8.17.10",
+    "gsap": "^3.12.5",
+    "lenis": "^1.1.13",
+    "next": "14.2.15",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.169.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.16.11",
+    "@types/react": "^18.3.11",
+    "@types/react-dom": "^18.3.0",
+    "@types/three": "^0.169.0",
+    "typescript": "^5.6.2"
+  }
+}
+```
+
+──── next.config.mjs ────
+```js
+/** @type {import('next').NextConfig} */
+const nextConfig = { reactStrictMode: true, transpilePackages: ["three"] };
+export default nextConfig;
+```
+
+──── tsconfig.json ────
+```json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "allowJs": true, "skipLibCheck": true, "strict": true, "noEmit": true,
+    "esModuleInterop": true, "module": "esnext", "moduleResolution": "bundler",
+    "resolveJsonModule": true, "isolatedModules": true, "jsx": "preserve",
+    "incremental": true, "plugins": [{ "name": "next" }],
+    "baseUrl": ".", "paths": { "@/*": ["./*"] }
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}
+```
+
+──── lib/scrollPhases.ts ────
+```ts
+/** Every scroll-driven constant in the build lives here and nowhere else. */
+
+export const PIN_VIEWPORTS = 4;
+export const SHEETS = 5;
+
+export const FAN_ANGLE = 0.3;
+export const FAN_RADIUS = 2.6;
+
+export const DRAG_LIMIT = 0.55;
+/** Per-60Hz-frame decay. Applied ONLY when not dragging, normalised by dt. */
+export const DRAG_RETURN = 0.055;
+export const DRAG_SENSITIVITY = 0.0042;
+export const TOUCH_SLOP = 8;
+
+export const CAMERA_FOV = 34;
+export const CAMERA_Z_START = 4.2;
+export const CAMERA_Z_NEAR = 3.4;
+export const CAMERA_Z_FAR = 5.6;
+
+export const SEG_DESKTOP: [number, number] = [96, 128];
+export const SEG_MOBILE: [number, number] = [48, 64];
+export const DPR_DESKTOP: [number, number] = [1, 1.75];
+export const DPR_MOBILE: [number, number] = [1, 1.25];
+
+/** The p = 0 pose. Also the JSX defaults, so the scene is correct before the
+ *  first onUpdate ever fires. See PART B BUG 9. */
+export const START_ROT_X = 0.3;
+export const START_YAW = -0.62;
+
+/**
+ * INK deliberately starts before UNCREASE ends. The printing must begin
+ * resolving while the last creases relax — if the ink waits for a flat sheet,
+ * the flattening reads as a separate, pointless event.
+ */
+export const UNCREASE_END = 0.42;
+export const INK_START = 0.34;
+export const INK_END = 0.58;
+export const FAN_START = 0.6;
+export const FAN_END = 0.88;
+
+export const COPY_START = 0.44;
+export const COPY_END = 0.62;
+export const CUE_FADE_END = 0.1;
+export const LEGEND_START = 0.78;
+export const LEGEND_END = 0.94;
+
+export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+export const phase = (p: number, start: number, end: number): number =>
+  clamp01((p - start) / (end - start));
+
+/** power2.inOut, written out so the scene carries no GSAP dependency. */
+export const easeInOut = (t: number): number =>
+  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+/** power1.out. */
+export const easeOut = (t: number): number => 1 - (1 - t) * (1 - t);
+
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+```
+
+──── lib/capability.ts ────
+```ts
+"use client";
+
+import { useEffect, useState } from "react";
+
+export type Tier = "full" | "static";
+export type Theme = "light" | "dark";
+
+export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+export const NARROW_QUERY = "(max-width: 479px)";
+export const MOBILE_QUERY = "(max-width: 760px)";
+
+export const SCENE_COLORS: Record<
+  Theme,
+  { paper: string; ink: string; accent: string; clear: string }
+> = {
+  light: { paper: "#FAFAFB", ink: "#1C2B4A", accent: "#C0392B", clear: "#F6F6F7" },
+  dark:  { paper: "#20242D", ink: "#C9D6EE", accent: "#C0392B", clear: "#12151C" },
+};
+
+let webglCache: boolean | null = null;
+
+/**
+ * One-shot WebGL probe. The throwaway context is explicitly released with
+ * WEBGL_lose_context — without it this probe permanently consumes one of the
+ * browser's limited context slots and the real canvas can fail to acquire one.
+ */
+export function hasWebGL(): boolean {
+  if (webglCache !== null) return webglCache;
+  if (typeof document === "undefined") return false;
+  try {
+    const canvas = document.createElement("canvas");
+    const gl =
+      (canvas.getContext("webgl2") as WebGL2RenderingContext | null) ??
+      (canvas.getContext("webgl") as WebGLRenderingContext | null);
+    if (!gl) { webglCache = false; return false; }
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    webglCache = true;
+    return true;
+  } catch {
+    webglCache = false;
+    return false;
+  }
+}
+
+export function resolveTier(): Tier {
+  if (typeof window === "undefined") return "static";
+  if (window.matchMedia(REDUCED_MOTION_QUERY).matches) return "static";
+  if (window.matchMedia(NARROW_QUERY).matches) return "static";
+  if (!hasWebGL()) return "static";
+  return "full";
+}
+
+/** Reads the theme the inline head script already applied to <html>. */
+export function useTheme(): Theme {
+  const [theme, setTheme] = useState<Theme>("light");
+  useEffect(() => {
+    const read = () =>
+      setTheme(
+        document.documentElement.getAttribute("data-clt-theme") === "dark"
+          ? "dark"
+          : "light",
+      );
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-clt-theme"],
+    });
+    return () => observer.disconnect();
+  }, []);
+  return theme;
+}
+```
+
+──── lib/paperShader.ts (the heart) ────
+```ts
+/**
+ * One InstancedBufferGeometry, one ShaderMaterial, five instances, one draw
+ * call, no lights. The material is unlit and self-shaded from the crease
+ * gradient — cheaper than a lit path and deterministic across GPUs.
+ *
+ * Shading uses an analytic one-sided gradient computed in the VERTEX stage
+ * rather than dFdx/dFdy in the fragment stage. That costs three extra noise
+ * evaluations per vertex and buys immunity from GL_OES_standard_derivatives,
+ * so the material compiles identically on WebGL1 and WebGL2.
+ */
+
+export const paperVertexShader = /* glsl */ `
+precision highp float;
+
+uniform float uCrumple;   // 1 = fully creased, 0 = flat
+uniform float uFan;       // 0 = stacked, 1 = fanned arc
+uniform float uFanAngle;
+uniform float uFanRadius;
+
+attribute float aIndex;   // per-instance, 0..4
+
+varying vec2  vUv;
+varying float vShade;
+varying float vIndex;
+
+// --- Simplex 3D noise — Ashima Arts / Stefan Gustavson, MIT. Verbatim. ------
+vec3 mod289(vec3 x){ return x - floor(x * (1.0 / 289.0)) * 289.0; }
+vec4 mod289(vec4 x){ return x - floor(x * (1.0 / 289.0)) * 289.0; }
+vec4 permute(vec4 x){ return mod289(((x * 34.0) + 1.0) * x); }
+vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314 * r; }
+
+float snoise(vec3 v){
+  const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+  vec3 i  = floor(v + dot(v, C.yyy));
+  vec3 x0 = v - i + dot(i, C.xxx);
+  vec3 g = step(x0.yzx, x0.xyz);
+  vec3 l = 1.0 - g;
+  vec3 i1 = min(g.xyz, l.zxy);
+  vec3 i2 = max(g.xyz, l.zxy);
+  vec3 x1 = x0 - i1 + C.xxx;
+  vec3 x2 = x0 - i2 + C.yyy;
+  vec3 x3 = x0 - D.yyy;
+  i = mod289(i);
+  vec4 p = permute(permute(permute(
+             i.z + vec4(0.0, i1.z, i2.z, 1.0))
+           + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+           + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+  float n_ = 0.142857142857;
+  vec3 ns = n_ * D.wyz - D.xzx;
+  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+  vec4 x_ = floor(j * ns.z);
+  vec4 y_ = floor(j - 7.0 * x_);
+  vec4 x = x_ * ns.x + ns.yyyy;
+  vec4 y = y_ * ns.x + ns.yyyy;
+  vec4 h = 1.0 - abs(x) - abs(y);
+  vec4 b0 = vec4(x.xy, y.xy);
+  vec4 b1 = vec4(x.zw, y.zw);
+  vec4 s0 = floor(b0) * 2.0 + 1.0;
+  vec4 s1 = floor(b1) * 2.0 + 1.0;
+  vec4 sh = -step(h, vec4(0.0));
+  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+  vec3 p0 = vec3(a0.xy, h.x);
+  vec3 p1 = vec3(a0.zw, h.y);
+  vec3 p2 = vec3(a1.xy, h.z);
+  vec3 p3 = vec3(a1.zw, h.w);
+  vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+  vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+  m = m * m;
+  return 42.0 * dot(m * m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+}
+
+/** RIDGED noise, not fBm. Paper creases along sharp lines; 1 - |noise| gives
+ *  exactly those ridges. */
+float creaseField(vec3 p){
+  float a = 1.0 - abs(snoise(p * 1.6));
+  float b = 1.0 - abs(snoise(p * 3.7 + 11.0));
+  float c = 1.0 - abs(snoise(p * 7.9 + 23.0));
+  return a * 0.55 + b * 0.30 + c * 0.15;
+}
+
+vec3 rotateY(vec3 p, float a){
+  float s = sin(a);
+  float c = cos(a);
+  return vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
+}
+
+const float CREASE_AMP = 0.42;
+
+void main(){
+  vUv = uv;
+  vIndex = aIndex;
+
+  // Squaring lets the last fifth of the flattening resolve almost to nothing,
+  // which is what makes the final state read as genuinely flat.
+  float amp = uCrumple * uCrumple;
+
+  // Seed is gated by uFan. While stacked, all five sheets crease IDENTICALLY
+  // and read as one sheet; independent seeds here make them interpenetrate,
+  // because the crease excursion is ~40x the 0.006 depth separation. By the
+  // time uFan leaves 0, uCrumple is already 0. See PART B BUG 3.
+  float seed = aIndex * 17.0 * uFan;
+
+  vec3 pos = position;
+
+  // Crumpled paper occupies less area than a flat sheet.
+  pos.xy *= mix(1.0, 0.78, amp);
+
+  vec3 np = vec3(pos.xy * 2.2, seed);
+  float cr = creaseField(np);
+  float disp = (cr - 0.55) * CREASE_AMP * amp;
+
+  // A large low-frequency fold, so the sheet has silhouette, not just surface.
+  float fold = sin(pos.x * 3.1 + seed) * cos(pos.y * 2.3 - seed) * 0.16 * amp;
+
+  pos.z += disp + fold;
+
+  // One-sided gradient, passed to the fragment stage in place of dFdx/dFdy.
+  float e = 0.05;
+  float cr2 = creaseField(np + vec3(e, e, 0.0));
+  vShade = ((cr2 - cr) / e) * amp;
+
+  // Instance placement. At uFan = 0 the angle is 0 and both offsets vanish.
+  float fi = aIndex - 2.0;
+  float ang = fi * uFanAngle * uFan;
+  pos = rotateY(pos, ang);
+  pos.x += sin(ang) * uFanRadius;
+  pos.z += (cos(ang) - 1.0) * uFanRadius;
+  pos.y -= abs(fi) * 0.06 * uFan;
+
+  // Constant separation so the coplanar sheets never z-fight while stacked.
+  pos.z += aIndex * 0.006;
+
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+}
+`;
+
+export const paperFragmentShader = /* glsl */ `
+precision highp float;
+
+uniform float uInk;       // 0 = blank sheet, 1 = fully printed
+uniform vec3  uPaper;
+uniform vec3  uInkColor;
+uniform vec3  uAccent;
+
+varying vec2  vUv;
+varying float vShade;
+varying float vIndex;
+
+float hash11(float p){
+  p = fract(p * 0.1031);
+  p *= p + 33.33;
+  p *= p + p;
+  return fract(p);
+}
+
+float rectMask(vec2 uv, vec2 a, vec2 b){
+  vec2 s = step(a, uv) * step(uv, b);
+  return s.x * s.y;
+}
+
+const float MARGIN_L   = 0.14;
+const float LINE_STEP  = 0.0345;
+const float LINE_TOP   = 0.812;
+const float LINE_COUNT = 17.0;
+
+void main(){
+  float doc = 0.0;
+
+  doc += rectMask(vUv, vec2(MARGIN_L, 0.885), vec2(0.58, 0.923));
+  float accentMask = rectMask(vUv, vec2(MARGIN_L, 0.856), vec2(0.38, 0.862));
+
+  // Ruled body lines, derived from y directly rather than a loop.
+  float ly = (LINE_TOP - vUv.y) / LINE_STEP;
+  float li = floor(ly);
+  float lf = fract(ly);
+  float inRange = step(-0.5, li) * step(li, LINE_COUNT - 0.5);
+  float seed = li * 7.13 + vIndex * 31.7;
+  float w = 0.30 + hash11(seed) * 0.42;
+  float blank = step(hash11(seed + 3.1), 0.10);
+  doc += inRange * (1.0 - blank)
+       * (1.0 - step(0.18, lf))
+       * step(MARGIN_L, vUv.x) * step(vUv.x, MARGIN_L + w);
+
+  // Signature rule and the hand-drawn mark above it.
+  doc += rectMask(vUv, vec2(MARGIN_L, 0.152), vec2(0.46, 0.156));
+  float sw = sin(vUv.x * 62.0 + vIndex * 2.3) * 0.018
+           + sin(vUv.x * 23.0 + vIndex) * 0.012;
+  doc += (1.0 - step(0.006, abs(vUv.y - 0.200 - sw)))
+       * step(0.16, vUv.x) * step(vUv.x, 0.40);
+
+  // Seal ring. The 1.3 corrects for the plane's 1 : 1.3 aspect.
+  vec2 sc = (vUv - vec2(0.735, 0.185)) * vec2(1.0, 1.3);
+  float sd = length(sc);
+  accentMask += (1.0 - step(0.078, sd)) * step(0.062, sd);
+
+  vec3 col = uPaper;
+  col = mix(col, uInkColor, clamp(doc, 0.0, 1.0) * uInk * 0.92);
+  col = mix(col, uAccent, clamp(accentMask, 0.0, 1.0) * uInk);
+
+  // Crease shading. 0.06, NOT 0.50 — measured median |vShade| is 1.98 and p90
+  // is 5.19, so 0.50 rails the clamp over ~75% of the sheet. See PART B BUG 2.
+  col *= 1.0 - clamp(abs(vShade) * 0.06, 0.0, 0.35);
+
+  // Edge vignette, so the sheet reads as a physical object against the void.
+  vec2 ev = min(vUv, 1.0 - vUv);
+  float edge = smoothstep(0.0, 0.03, min(ev.x, ev.y));
+  col *= mix(0.90, 1.0, edge);
+
+  gl_FragColor = vec4(col, 1.0);
+
+  // MUST be the final statement. Converts the linear working colour to sRGB
+  // output. Without it the paper renders #F4F4F5 instead of #FAFAFB. BUG 4.
+  #include <colorspace_fragment>
+}
+`;
+```
+
+──── components/PaperField.tsx ────
+```tsx
+"use client";
+
+import {
+  forwardRef, useEffect, useImperativeHandle, useMemo, useRef, type Ref,
+} from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { PerspectiveCamera } from "@react-three/drei";
+import * as THREE from "three";
+import { paperVertexShader, paperFragmentShader } from "@/lib/paperShader";
+import { SCENE_COLORS, type Theme } from "@/lib/capability";
+import {
+  SHEETS, FAN_ANGLE, FAN_RADIUS, DRAG_LIMIT, DRAG_RETURN, DRAG_SENSITIVITY,
+  TOUCH_SLOP, CAMERA_FOV, CAMERA_Z_START, CAMERA_Z_NEAR, CAMERA_Z_FAR,
+  SEG_DESKTOP, SEG_MOBILE, DPR_DESKTOP, DPR_MOBILE, START_ROT_X, START_YAW,
+  UNCREASE_END, INK_START, INK_END, FAN_START, FAN_END,
+  phase, clamp01, easeInOut, easeOut, lerp,
+} from "@/lib/scrollPhases";
+
+export type PaperFieldHandle = {
+  /** Called from HeroStage's ScrollTrigger onUpdate. Never touches React. */
+  update: (progress: number) => void;
+};
+
+type SceneProps = { mobile: boolean; theme: Theme };
+
+const Scene = forwardRef<PaperFieldHandle, SceneProps>(function Scene(
+  { mobile, theme }, ref,
+) {
+  const groupRef = useRef<THREE.Group>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera>(null);
+
+  /** Scroll-driven yaw. Written only by update(). Seeded to the p = 0 pose. */
+  const baseYaw = useRef(START_YAW);
+  /** Pointer-driven yaw. Written only by the drag handlers. See BUG 6. */
+  const dragYaw = useRef(0);
+  const dragging = useRef(false);
+
+  const { gl } = useThree();
+  const [segX, segY] = mobile ? SEG_MOBILE : SEG_DESKTOP;
+
+  const geometry = useMemo(() => {
+    // The source plane's buffers are borrowed by reference. Dispose only the
+    // instanced geometry; the empty source shell is garbage-collected.
+    const source = new THREE.PlaneGeometry(1, 1.3, segX, segY);
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.index = source.index;
+    geo.attributes.position = source.attributes.position;
+    geo.attributes.uv = source.attributes.uv;
+    geo.attributes.normal = source.attributes.normal;
+    geo.instanceCount = SHEETS;
+    geo.setAttribute(
+      "aIndex",
+      new THREE.InstancedBufferAttribute(
+        new Float32Array(Array.from({ length: SHEETS }, (_, i) => i)), 1,
+      ),
+    );
+    return geo;
+  }, [segX, segY]);
+
+  const material = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: paperVertexShader,
+        fragmentShader: paperFragmentShader,
+        side: THREE.DoubleSide,
+        transparent: false,
+        uniforms: {
+          uCrumple:  { value: 1 },
+          uInk:      { value: 0 },
+          uFan:      { value: 0 },
+          uFanAngle: { value: FAN_ANGLE },
+          uFanRadius:{ value: FAN_RADIUS },
+          uPaper:    { value: new THREE.Color(SCENE_COLORS.light.paper) },
+          uInkColor: { value: new THREE.Color(SCENE_COLORS.light.ink) },
+          uAccent:   { value: new THREE.Color(SCENE_COLORS.light.accent) },
+        },
+      }),
+    [],
+  );
+
+  // Theme. Both the palette uniforms and the clear colour follow it; a clear
+  // colour set once on mount leaves a visible seam after a switch. See BUG 14.
+  useEffect(() => {
+    const c = SCENE_COLORS[theme];
+    material.uniforms.uPaper.value.set(c.paper);
+    material.uniforms.uInkColor.value.set(c.ink);
+    material.uniforms.uAccent.value.set(c.accent);
+    gl.setClearColor(c.clear, 1);
+  }, [theme, material, gl]);
+
+  useEffect(() => () => { geometry.dispose(); material.dispose(); },
+    [geometry, material]);
+
+  useImperativeHandle(ref, () => ({
+    update(p: number) {
+      const u = material.uniforms;
+      const settle = easeInOut(clamp01(p / UNCREASE_END));
+
+      u.uCrumple.value = 1 - settle;
+      u.uInk.value = easeOut(phase(p, INK_START, INK_END));
+      u.uFan.value = easeInOut(phase(p, FAN_START, FAN_END));
+
+      baseYaw.current =
+        p <= UNCREASE_END
+          ? lerp(START_YAW, 0, settle)
+          : lerp(0, 0.2, easeInOut(phase(p, FAN_START, FAN_END)));
+
+      const group = groupRef.current;
+      if (group) {
+        group.rotation.x = lerp(START_ROT_X, 0, settle);
+        group.position.y = lerp(0, -0.1, clamp01((p - FAN_START) / 0.4));
+      }
+
+      const camera = cameraRef.current;
+      if (camera) {
+        camera.position.z =
+          p <= UNCREASE_END
+            ? lerp(CAMERA_Z_START, CAMERA_Z_NEAR, settle)
+            : lerp(CAMERA_Z_NEAR, CAMERA_Z_FAR,
+                easeInOut(clamp01((p - UNCREASE_END) / (1 - UNCREASE_END))));
+      }
+    },
+  }), [material]);
+
+  useEffect(() => {
+    const el = gl.domElement;
+    let active = false;
+    let claimed = false;
+    let startX = 0, startY = 0, lastX = 0, pointerId = -1;
+
+    const down = (e: PointerEvent) => {
+      active = true;
+      claimed = e.pointerType !== "touch";
+      dragging.current = claimed;
+      pointerId = e.pointerId;
+      startX = lastX = e.clientX;
+      startY = e.clientY;
+      if (claimed) el.setPointerCapture(pointerId);
+    };
+
+    const move = (e: PointerEvent) => {
+      if (!active || e.pointerId !== pointerId) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+
+      // A touch pointer is claimed only after 8px AND only when the gesture is
+      // more horizontal than vertical. Otherwise the page must scroll.
+      if (!claimed) {
+        if (Math.abs(dx) < TOUCH_SLOP && Math.abs(dy) < TOUCH_SLOP) return;
+        if (Math.abs(dx) <= Math.abs(dy)) { active = false; return; }
+        claimed = true;
+        dragging.current = true;
+        el.setPointerCapture(pointerId);
+        // Reset the baseline, or the whole pre-claim travel lands in one
+        // frame as a ~0.25 rad jump. See PART B BUG 8.
+        lastX = e.clientX;
+        return;
+      }
+
+      dragYaw.current = THREE.MathUtils.clamp(
+        dragYaw.current + (e.clientX - lastX) * DRAG_SENSITIVITY,
+        -DRAG_LIMIT, DRAG_LIMIT,
+      );
+      lastX = e.clientX;
+    };
+
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      if (claimed && el.hasPointerCapture(pointerId)) {
+        el.releasePointerCapture(pointerId);
+      }
+      active = false;
+      claimed = false;
+      dragging.current = false;
+      pointerId = -1;
+    };
+
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    return () => {
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    };
+  }, [gl]);
+
+  useFrame((_, dt) => {
+    // Decay ONLY when not dragging, and normalised to 60Hz — otherwise the
+    // drag fights the finger and halves its range at 120Hz. See BUG 7.
+    if (!dragging.current) {
+      dragYaw.current *= Math.pow(1 - DRAG_RETURN, Math.min(dt, 0.1) * 60);
+    }
+    const group = groupRef.current;
+    if (group) group.rotation.y = baseYaw.current + dragYaw.current;
+  });
+
+  return (
+    <>
+      <PerspectiveCamera
+        ref={cameraRef} makeDefault
+        position={[0, 0, CAMERA_Z_START]}
+        fov={CAMERA_FOV} near={0.1} far={40}
+      />
+      {/* JSX carries the p = 0 pose, so the scene is correct before the first
+          onUpdate fires and while the lazy chunk is still resolving. BUG 9. */}
+      <group ref={groupRef} rotation-x={START_ROT_X} rotation-y={START_YAW}>
+        <mesh geometry={geometry} material={material} frustumCulled={false} />
+      </group>
+    </>
+  );
+});
+
+export default function PaperField({
+  fieldRef, mobile, theme,
+}: {
+  fieldRef: Ref<PaperFieldHandle>;
+  mobile: boolean;
+  theme: Theme;
+}) {
+  return (
+    <Canvas
+      dpr={mobile ? DPR_MOBILE : DPR_DESKTOP}
+      gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
+    >
+      <Scene ref={fieldRef} mobile={mobile} theme={theme} />
+    </Canvas>
+  );
+}
+```
+
+──── components/PaperFieldClient.tsx ────
+```tsx
+"use client";
+
+import dynamic from "next/dynamic";
+import type { RefObject } from "react";
+import type { PaperFieldHandle } from "./PaperField";
+import type { Theme } from "@/lib/capability";
+
+/**
+ * The lazy boundary. `ssr: false` is only meaningful inside a client
+ * component, which is why this wrapper exists — it keeps three, R3F and drei
+ * out of the initial chunk so the hero <h1> keeps LCP.
+ *
+ * CRITICAL: the handle is passed as a PROP named `fieldRef`, never as `ref`.
+ * next/dynamic returns a plain function component, so React strips `ref` out
+ * of props before it is ever invoked and the handle is silently dropped —
+ * with a clean type-check and a scene that never animates. See PART B BUG 1.
+ */
+const PaperField = dynamic(() => import("./PaperField"), {
+  ssr: false,
+  loading: () => null,
+});
+
+export type { PaperFieldHandle };
+
+export default function PaperFieldClient({
+  fieldRef, mobile, theme,
+}: {
+  fieldRef: RefObject<PaperFieldHandle | null>;
+  mobile: boolean;
+  theme: Theme;
+}) {
+  return <PaperField fieldRef={fieldRef} mobile={mobile} theme={theme} />;
+}
+```
+
+──── components/HeroStage.tsx (the engine) ────
+```tsx
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import Lenis from "lenis";
+import PaperFieldClient, { type PaperFieldHandle } from "./PaperFieldClient";
+import PaperStatic from "./PaperStatic";
+import {
+  resolveTier, useTheme, REDUCED_MOTION_QUERY, NARROW_QUERY, MOBILE_QUERY,
+  type Tier,
+} from "@/lib/capability";
+import {
+  PIN_VIEWPORTS, COPY_START, COPY_END, CUE_FADE_END, LEGEND_START, LEGEND_END,
+  phase, clamp01, easeOut,
+} from "@/lib/scrollPhases";
+
+if (typeof window !== "undefined") gsap.registerPlugin(ScrollTrigger);
+
+/**
+ * Owns the single Lenis instance and the single pinned ScrollTrigger.
+ *
+ * `tier` initialises to "static", so the server render and the first
+ * hydration render both emit <PaperStatic/>. That is what makes Tier 3
+ * (no JavaScript) work for free. See PART B BUG 13 and BUG 16.
+ *
+ * This component renders .hero-stage with NO wrapper div — an extra wrapper
+ * becomes the containing block for `inset: 0` and collapses the canvas to
+ * zero height. See PART B BUG 10.
+ */
+export default function HeroStage() {
+  const [tier, setTier] = useState<Tier>("static");
+  const [mobile, setMobile] = useState(false);
+  const theme = useTheme();
+  const fieldRef = useRef<PaperFieldHandle | null>(null);
+
+  useEffect(() => {
+    const reduce = window.matchMedia(REDUCED_MOTION_QUERY);
+    const narrow = window.matchMedia(NARROW_QUERY);
+    const small = window.matchMedia(MOBILE_QUERY);
+    const sync = () => { setTier(resolveTier()); setMobile(small.matches); };
+    sync();
+    reduce.addEventListener("change", sync);
+    narrow.addEventListener("change", sync);
+    small.addEventListener("change", sync);
+    return () => {
+      reduce.removeEventListener("change", sync);
+      narrow.removeEventListener("change", sync);
+      small.removeEventListener("change", sync);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (tier !== "full") return;
+
+    const lenis = new Lenis({ lerp: 0.09, wheelMultiplier: 1 });
+    lenis.on("scroll", ScrollTrigger.update);
+    const raf = (time: number) => lenis.raf(time * 1000);
+    gsap.ticker.add(raf);
+    gsap.ticker.lagSmoothing(0);
+
+    // NO scope argument. The four hero elements live outside this component's
+    // subtree, so a scope would silently break gsap selector-string targets.
+    const ctx = gsap.context(() => {
+      const copy = document.querySelector(".hero-copy");
+      const cue = document.querySelector(".hero-cue");
+      const legend = document.querySelector(".hero-legend");
+      const hero = document.querySelector(".hero");
+      if (!copy || !cue || !legend || !hero) return;
+
+      // The stylesheet's resting state IS the final state. Only now, having
+      // confirmed tier "full", do we move these BACK to their start state.
+      gsap.set(copy, { opacity: 0, y: 24 });
+      gsap.set(legend, { opacity: 0, y: 16 });
+
+      ScrollTrigger.create({
+        trigger: hero,
+        start: "top top",
+        // MUST be a function — a literal is not recomputed on refresh.
+        end: () => `+=${window.innerHeight * PIN_VIEWPORTS}px`,
+        pin: true,
+        pinSpacing: true,
+        scrub: 1,
+        invalidateOnRefresh: true,
+        // The lazy scene chunk resolves after this trigger is built, so
+        // without onRefresh the scene sits at its JSX defaults. See BUG 9.
+        onRefresh: (self) => fieldRef.current?.update(self.progress),
+        onUpdate: (self) => {
+          const p = self.progress;
+          const c = easeOut(phase(p, COPY_START, COPY_END));
+          gsap.set(copy, { opacity: c, y: 24 * (1 - c) });
+          gsap.set(cue, { opacity: 1 - clamp01(p / CUE_FADE_END) });
+          const l = easeOut(phase(p, LEGEND_START, LEGEND_END));
+          gsap.set(legend, { opacity: l, y: 16 * (1 - l) });
+          fieldRef.current?.update(p);
+        },
+      });
+
+      ScrollTrigger.refresh();
+    });
+
+    return () => {
+      ctx.revert();
+      gsap.ticker.remove(raf);
+      lenis.destroy();
+    };
+  }, [tier]);
+
+  // Reveals for the editorial sections. One trigger per element, as written.
+  // Nothing below the hero is ever pinned.
+  useEffect(() => {
+    if (tier !== "full") return;
+    const ctx = gsap.context(() => {
+      gsap.utils.toArray<HTMLElement>("[data-reveal]").forEach((el) => {
+        gsap.set(el, { opacity: 0, y: 22 });
+        gsap.to(el, {
+          opacity: 1, y: 0, duration: 0.9, ease: "power3.out",
+          scrollTrigger: { trigger: el, start: "top 84%", once: true },
+        });
+      });
+    });
+    return () => ctx.revert();
+  }, [tier]);
+
+  return tier === "full" ? (
+    <div className="hero-stage" aria-hidden="true">
+      <PaperFieldClient fieldRef={fieldRef} mobile={mobile} theme={theme} />
+    </div>
+  ) : (
+    <PaperStatic />
+  );
+}
+```
+
+──── components/PaperStatic.tsx ────
+```tsx
+/**
+ * The Tier-2 / Tier-3 deck. No canvas, no JavaScript, no three code path.
+ * Five documents in the fan's FINAL resting state, drawn with hairline
+ * borders and repeating-linear-gradient ruled lines. Server-safe.
+ */
+const SHEETS = [
+  { rotate: -18, x: -190, y: 22, scale: 0.9,  lines: 11 },
+  { rotate: -9,  x: -96,  y: 8,  scale: 0.95, lines: 13 },
+  { rotate: 0,   x: 0,    y: 0,  scale: 1,    lines: 14 },
+  { rotate: 9,   x: 96,   y: 8,  scale: 0.95, lines: 12 },
+  { rotate: 18,  x: 190,  y: 22, scale: 0.9,  lines: 10 },
+];
+
+export default function PaperStatic() {
+  return (
+    <div className="paper-static" aria-hidden="true">
+      {SHEETS.map((s, i) => (
+        <div
+          key={i}
+          className="paper-static__sheet"
+          style={{
+            transform:
+              `translate(-50%, -50%) translate(${s.x}px, ${s.y}px) ` +
+              `rotate(${s.rotate}deg) scale(${s.scale})`,
+            zIndex: 10 - Math.abs(i - 2),
+          }}
+        >
+          <span className="paper-static__title" />
+          <span className="paper-static__rule" />
+          <span
+            className="paper-static__body"
+            style={{ height: `${s.lines * 9}px` }}
+          />
+          <span className="paper-static__sig" />
+          <span className="paper-static__seal" />
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+──── components/ThemeToggle.tsx ────
+```tsx
+"use client";
+
+import { useEffect, useState } from "react";
+
+/** Light/dark switch. The head script has already applied the initial value;
+ *  this only reads and writes it. */
+export default function ThemeToggle() {
+  const [dark, setDark] = useState(false);
+
+  useEffect(() => {
+    setDark(document.documentElement.getAttribute("data-clt-theme") === "dark");
+  }, []);
+
+  const toggle = () => {
+    const next = dark ? "light" : "dark";
+    document.documentElement.setAttribute("data-clt-theme", next);
+    try { localStorage.setItem("clt-theme", next); } catch {}
+    setDark(!dark);
+  };
+
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={toggle}
+      aria-pressed={dark}
+      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+        strokeLinejoin="round" aria-hidden="true">
+        {dark ? (
+          <>
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+          </>
+        ) : (
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+        )}
+      </svg>
+      <span>{dark ? "Light" : "Dark"}</span>
+    </button>
+  );
+}
+```
+
+──── lib/content.ts (every string on the page) ────
+```ts
+export const SITE = "https://clearlegaltips.com";
+
+export const HERO = {
+  title: "A legal problem arrives crumpled.",
+  body:
+    "ClearLegalTips turns the paperwork people dread into something they can " +
+    "fill in and file themselves. Free templates in Word and PDF, guides " +
+    "written in plain English, and state-by-state figures checked one at a time.",
+  ctaLabel: "Browse the templates",
+  ctaHref: `${SITE}/legal-templates/`,
+  cue: "Scroll",
+};
+
+export const HUBS = [
+  { n: "01", title: "Legal Templates",       href: `${SITE}/legal-templates/`,       meta: "Leases, contracts, wills — Word and PDF" },
+  { n: "02", title: "Filing Guides",         href: `${SITE}/filing-guides/`,         meta: "LLCs, EINs, trademarks, divorce" },
+  { n: "03", title: "Estate & Family",       href: `${SITE}/estate-family/`,         meta: "Wills, trusts, powers of attorney, custody" },
+  { n: "04", title: "Business Calculators",  href: `${SITE}/business-calculators/`,  meta: "Formation cost, S-corp tax, licensing" },
+  { n: "05", title: "Reviews & Comparisons", href: `${SITE}/reviews-comparisons/`,   meta: "Doing it yourself against hiring it out" },
+];
+
+/** The .hero-legend labels — the same five things, in the same order, so the
+ *  fanned sheets and the numbered index read as one idea. */
+export const LEGEND = HUBS.map((h) => h.title);
+
+export const DATA = {
+  heading: "Fifty-one jurisdictions, checked one at a time",
+  body:
+    "State filing fees change without announcement, and a figure that was " +
+    "right last year quietly stops being right. Every state and the District " +
+    "of Columbia is verified against the official source and dated on the page " +
+    "itself, so you can see when it was last confirmed rather than trusting " +
+    "that it was.",
+  linkLabel: "LLC filing fees by state",
+  linkHref: `${SITE}/llc-filing-fees-by-state/`,
+};
+
+export const DOWNLOADS = {
+  heading: "Free, and free means free",
+  rows: [
+    {
+      title: "No email, no account",
+      body:
+        "Every template downloads on click. There is no gate, no sign-up wall " +
+        "and no trial that turns into a subscription.",
+      href: `${SITE}/legal-templates/`,
+    },
+    {
+      title: "Word and PDF together",
+      body:
+        "You get an editable document and a printable one in the same " +
+        "download, plus a checklist for the parts people usually miss.",
+      href: `${SITE}/free-last-will-and-testament-template/`,
+    },
+    {
+      title: "Instructions inside the file",
+      body:
+        "Each document carries plain-English notes on what goes in each blank " +
+        "and where the rules differ by state.",
+      href: `${SITE}/basic-residential-lease-agreement-template/`,
+    },
+  ],
+  ctaLabel: "Open the template library",
+  ctaHref: `${SITE}/legal-templates/`,
+};
+
+/**
+ * Every sentence here must be literally true. It describes what has actually
+ * happened, not a policy. In particular: one full fact-check round has run
+ * (August 2026) — do not upgrade that into a claim of a recurring cycle.
+ */
+export const METHOD = {
+  heading: "How a page here gets written",
+  rows: [
+    {
+      title: "Checked against primary sources",
+      body:
+        "In August 2026 all 167 published articles were re-read against the " +
+        "statutes, agency pages and official fee schedules behind them, and " +
+        "corrected where they had drifted.",
+    },
+    {
+      title: "Sources named, not implied",
+      body:
+        "Each article ends with the sources it relies on, linked, so you can " +
+        "check the underlying rule yourself instead of taking our word for it.",
+    },
+    {
+      title: "Published and reviewed by people with names",
+      body: "Articles are published by ClearLegalTips and reviewed by an editor.",
+      linkLabel: "Meet the editor",
+      linkHref: `${SITE}/editor-fatih-ozturk/`,
+    },
+    {
+      title: "Information, not legal advice",
+      body:
+        "Nothing here is legal advice and no reader becomes a client. Where a " +
+        "situation needs a lawyer, the article says so.",
+      linkLabel: "Editorial standards",
+      linkHref: `${SITE}/editorial-standards/`,
+    },
+  ],
+};
+
+export const DISCLOSURE = {
+  heading: "How this is paid for",
+  body:
+    "Some links on ClearLegalTips are affiliate links, which means the site " +
+    "earns a commission if you buy something through them. It never costs you " +
+    "more, and it never decides what a guide recommends. Where a paid service " +
+    "is worse than doing it yourself, the guide says so.",
+};
+
+export const FOOTER = {
+  brand: "ClearLegalTips",
+  tagline: "Information, not legal advice.",
+  legal: [
+    { label: "Privacy",    href: `${SITE}/privacy-policy/` },
+    { label: "Terms",      href: `${SITE}/terms-of-service/` },
+    { label: "Disclosure", href: `${SITE}/affiliate-disclosure/` },
+  ],
+};
+```
+
+──── app/layout.tsx ────
+```tsx
+import type { Metadata } from "next";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "ClearLegalTips — Do-it-yourself legal paperwork, in plain English",
+  description:
+    "Free legal templates, plain-English filing guides and state-by-state " +
+    "figures checked one at a time.",
+  // This is a link-referred outreach asset, not a search surface.
+  robots: { index: false, follow: false },
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        {/*
+          Runs before the body is parsed — the only moment early enough to
+          apply the stored theme without a flash, and to stop the browser
+          restoring a scroll offset that would open the hero part-way through
+          its pinned timeline. The hash guard keeps footer anchor links
+          working. See PART B BUG 19.
+        */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var t=localStorage.getItem('clt-theme');" +
+              "if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';" +
+              "document.documentElement.setAttribute('data-clt-theme',t);" +
+              "history.scrollRestoration='manual';" +
+              "if(!location.hash)window.scrollTo(0,0)}catch(e){}",
+          }}
+        />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+```
+
+──── app/page.tsx (SERVER component — all copy, all markup) ────
+```tsx
+import HeroStage from "@/components/HeroStage";
+import ThemeToggle from "@/components/ThemeToggle";
+import { HERO, HUBS, LEGEND, DATA, DOWNLOADS, METHOD, DISCLOSURE, FOOTER }
+  from "@/lib/content";
+
+export default function Page() {
+  return (
+    <>
+      <header className="topbar">
+        <span className="topbar__brand">ClearLegalTips</span>
+        <ThemeToggle />
+      </header>
+
+      <main>
+        {/* DOM order inside .hero is fixed — see spec section 7. */}
+        <section className="hero">
+          <HeroStage />
+
+          {/* LCP element. Outside .hero-copy, never animated. */}
+          <h1 className="hero-title">{HERO.title}</h1>
+
+          <div className="hero-copy">
+            <p>{HERO.body}</p>
+            <a className="cta" href={HERO.ctaHref} rel="noopener">
+              {HERO.ctaLabel}
+            </a>
+          </div>
+
+          <p className="hero-cue">{HERO.cue}</p>
+
+          <ul className="hero-legend">
+            {LEGEND.map((label) => <li key={label}>{label}</li>)}
+          </ul>
+        </section>
+
+        <section id="practice" className="band">
+          <h2 data-reveal>What this site actually is</h2>
+          <ol className="index">
+            {HUBS.map((h) => (
+              <li key={h.n} data-reveal>
+                <a className="index__row" href={h.href} rel="noopener">
+                  <span className="index__n">{h.n}</span>
+                  <span className="index__title">{h.title}</span>
+                  <span className="index__meta">{h.meta}</span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section id="data" className="band">
+          <h2 data-reveal>{DATA.heading}</h2>
+          <p className="lede" data-reveal>{DATA.body}</p>
+          <p data-reveal>
+            <a href={DATA.linkHref} rel="noopener">{DATA.linkLabel}</a>
+          </p>
+        </section>
+
+        <section id="downloads" className="band">
+          <h2 data-reveal>{DOWNLOADS.heading}</h2>
+          <ul className="rows">
+            {DOWNLOADS.rows.map((r) => (
+              <li key={r.title} data-reveal>
+                <h3><a href={r.href} rel="noopener">{r.title}</a></h3>
+                <p>{r.body}</p>
+              </li>
+            ))}
+          </ul>
+          <a className="cta" href={DOWNLOADS.ctaHref} rel="noopener">
+            {DOWNLOADS.ctaLabel}
+          </a>
+        </section>
+
+        <section id="method" className="band">
+          <h2 data-reveal>{METHOD.heading}</h2>
+          <ul className="rows">
+            {METHOD.rows.map((r) => (
+              <li key={r.title} data-reveal>
+                <p className="rows__title">{r.title}</p>
+                <p>
+                  {r.body}
+                  {r.linkHref ? (
+                    <> <a href={r.linkHref} rel="noopener">{r.linkLabel}</a>.</>
+                  ) : null}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* No data-reveal anywhere in this section — the disclosure is never
+            hidden by an animation, however briefly. */}
+        <section id="disclosure" className="band band--disclosure">
+          <h2>{DISCLOSURE.heading}</h2>
+          <p className="lede">{DISCLOSURE.body}</p>
+        </section>
+      </main>
+
+      <footer className="footer">
+        <div className="footer__inner">
+          <p className="footer__brand">{FOOTER.brand}</p>
+          <nav className="footer__nav" aria-label="Sections">
+            {HUBS.map((h) => (
+              <a key={h.n} href={h.href} rel="noopener">{h.title}</a>
+            ))}
+          </nav>
+          <nav className="footer__nav footer__nav--legal" aria-label="Legal">
+            {FOOTER.legal.map((l) => (
+              <a key={l.label} href={l.href} rel="noopener">{l.label}</a>
+            ))}
+          </nav>
+          <p className="footer__tagline">{FOOTER.tagline}</p>
+        </div>
+      </footer>
+    </>
+  );
+}
+```
+
+──── app/globals.css ────
+```css
+:root{
+  --clt-navy:#1C2B4A; --clt-navy-600:#243A63;
+  --clt-crimson:#C0392B; --clt-crimson-700:#A93226;
+  --clt-bg:#F6F6F7; --clt-surface:#FFFFFF; --clt-surface-2:#F2F3F5;
+  --clt-border:#E4E5E9; --clt-ink:#111111; --clt-onnavy:#FFFFFF;
+  --clt-footer:#1C2B4A;
+  --clt-r-sm:8px; --clt-r-md:12px; --clt-r-lg:16px; --clt-r-pill:999px;
+  --clt-dur:200ms; --clt-ease:cubic-bezier(.25,.1,.25,1);
+  --clt-sp-4:16px; --clt-sp-5:24px; --clt-sp-6:32px; --clt-sp-7:48px; --clt-sp-8:64px;
+  --clt-font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+html[data-clt-theme="dark"]{
+  --clt-navy:#C9D6EE; --clt-navy-600:#E2EAF7;
+  --clt-bg:#12151C; --clt-surface:#1B1F27; --clt-surface-2:#20242D;
+  --clt-border:#2C3140; --clt-ink:#F0F2F6;
+  --clt-footer:#0C0F15;
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;overflow-x:hidden}
+body{
+  background:var(--clt-bg); color:var(--clt-ink); font-family:var(--clt-font);
+  font-size:1.0625rem; line-height:1.7; -webkit-font-smoothing:antialiased;
+}
+@media (min-width:761px){ body{font-size:1.125rem} }
+h1,h2,h3{color:var(--clt-navy); margin:0 0 var(--clt-sp-5)}
+h1{font-size:clamp(2.4rem,6vw,4.4rem); line-height:1.02; letter-spacing:-.02em; font-weight:700}
+h2{font-size:clamp(1.6rem,3.4vw,2.4rem); line-height:1.15; letter-spacing:-.01em; font-weight:700}
+h3{font-size:1.25rem; font-weight:600; margin-bottom:.35rem}
+p{margin:0 0 var(--clt-sp-4)}
+a{color:var(--clt-navy); text-decoration:underline; text-underline-offset:3px;
+  transition:color var(--clt-dur) var(--clt-ease)}
+a:hover{color:var(--clt-navy-600); text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--clt-navy); outline-offset:2px; border-radius:2px}
+ul,ol{margin:0; padding:0; list-style:none}
+
+/* ---- top bar ---- */
+.topbar{
+  position:absolute; top:0; left:0; right:0; z-index:5;
+  display:flex; align-items:center; justify-content:space-between;
+  padding:var(--clt-sp-4) clamp(20px,5vw,64px);
+}
+.topbar__brand{font-weight:700; color:var(--clt-navy); letter-spacing:-.01em}
+.theme-toggle{
+  display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 14px;
+  background:transparent; color:var(--clt-ink); font:inherit; font-size:.875rem;
+  border:1px solid var(--clt-border); border-radius:var(--clt-r-pill); cursor:pointer;
+}
+
+/* ---- hero ---- */
+.hero{
+  position:relative; height:100svh; overflow:hidden; background:var(--clt-bg);
+  display:grid; align-content:end;
+  padding:0 clamp(20px,5vw,64px) clamp(48px,9svh,96px);
+}
+/* Absolute against .hero. NEVER position:fixed, and never wrapped in another
+   positioned element — both collapse or detach the canvas. BUG 10 / BUG 11. */
+.hero-stage{position:absolute; inset:0; z-index:0}
+.hero-stage canvas{display:block; touch-action:pan-y}
+.hero-title{position:relative; z-index:2; max-width:16ch; margin-bottom:var(--clt-sp-5)}
+.hero-copy{position:relative; z-index:2; max-width:46ch; pointer-events:none}
+.hero-copy .cta{pointer-events:auto}
+.hero-cue{
+  position:absolute; z-index:2; left:clamp(20px,5vw,64px); bottom:20px;
+  font-size:.75rem; letter-spacing:.22em; text-transform:uppercase;
+}
+.hero-legend{
+  position:absolute; z-index:2; right:clamp(20px,5vw,64px); top:52svh;
+  display:flex; flex-direction:column; gap:6px; text-align:right;
+  font-size:.75rem; letter-spacing:.16em; text-transform:uppercase;
+}
+
+/* ---- static fallback deck (tier 2 / tier 3) ---- */
+.paper-static{position:absolute; inset:0; z-index:0; overflow:hidden}
+.paper-static__sheet{
+  position:absolute; top:50%; left:50%; width:min(230px,42vw); aspect-ratio:1/1.3;
+  background:var(--clt-surface); border:1px solid var(--clt-border);
+  border-radius:var(--clt-r-sm); padding:12% 14%;
+  display:flex; flex-direction:column; gap:6px; transform-origin:50% 50%;
+}
+.paper-static__title{display:block; height:8px; width:62%; background:var(--clt-navy)}
+.paper-static__rule{display:block; height:3px; width:34%; background:var(--clt-crimson)}
+.paper-static__body{
+  display:block; width:100%;
+  background:repeating-linear-gradient(
+    to bottom, var(--clt-navy) 0 2px, transparent 2px 9px);
+  opacity:.55;
+}
+.paper-static__sig{display:block; margin-top:auto; height:2px; width:46%; background:var(--clt-navy)}
+.paper-static__seal{
+  display:block; position:absolute; right:14%; bottom:12%;
+  width:26px; height:26px; border:2px solid var(--clt-crimson); border-radius:50%;
+}
+
+/* ---- editorial bands ---- */
+.band{max-width:1180px; margin:0 auto; padding:clamp(72px,12svh,140px) clamp(20px,5vw,64px)}
+.band--disclosure{border-top:1px solid var(--clt-border)}
+.lede{max-width:62ch}
+
+.index li + li{border-top:1px solid var(--clt-border)}
+.index__row{
+  display:grid; grid-template-columns:3.5rem 1fr 14rem; align-items:baseline;
+  gap:var(--clt-sp-4); min-height:64px; padding:var(--clt-sp-5) 0;
+  text-decoration:none; color:var(--clt-ink);
+}
+.index__row:hover{color:var(--clt-navy-600)}
+.index__n{font-size:.8125rem; font-weight:600}
+.index__title{font-size:clamp(1.25rem,2.4vw,1.75rem); font-weight:600; color:var(--clt-navy);
+  text-decoration:underline; text-underline-offset:4px}
+.index__meta{font-size:.8125rem; text-align:right}
+
+.rows li{padding:var(--clt-sp-5) 0; border-top:1px solid var(--clt-border); max-width:70ch}
+.rows__title{font-weight:600; color:var(--clt-navy); margin-bottom:.35rem}
+
+.cta{
+  display:inline-flex; align-items:center; min-height:44px; padding:0 26px;
+  background:linear-gradient(180deg,var(--clt-crimson),var(--clt-crimson-700));
+  color:var(--clt-onnavy); text-decoration:none; font-weight:700; font-size:.9375rem;
+  border-radius:var(--clt-r-pill);
+  transition:transform var(--clt-dur) var(--clt-ease);
+}
+.cta:hover{transform:translateY(-2px); color:var(--clt-onnavy)}
+
+/* ---- footer: approved curved-top card. No full-bleed gradient band. ---- */
+.footer{
+  background:var(--clt-footer); color:var(--clt-onnavy);
+  border-radius:var(--clt-r-lg) var(--clt-r-lg) 0 0;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+  margin-top:var(--clt-sp-8);
+}
+.footer__inner{max-width:1180px; margin:0 auto; padding:clamp(48px,8svh,88px) clamp(20px,5vw,64px)}
+.footer__brand{font-weight:700; font-size:1.125rem; margin-bottom:var(--clt-sp-5)}
+.footer__nav{display:flex; flex-wrap:wrap; gap:var(--clt-sp-5); margin-bottom:var(--clt-sp-5)}
+.footer a{color:var(--clt-onnavy); display:inline-flex; align-items:center; min-height:44px}
+.footer a:hover{color:var(--clt-onnavy); text-decoration-thickness:2px}
+.footer__nav--legal{font-size:.8125rem}
+.footer__tagline{margin:0; font-size:.8125rem}
+
+/* ---- responsive ---- */
+@media (max-width:1000px){
+  .index__row{grid-template-columns:2.6rem 1fr; row-gap:4px}
+  .index__meta{grid-column:2; text-align:left}
+  .hero-legend{position:static; margin-top:var(--clt-sp-5); text-align:left;
+    flex-direction:row; flex-wrap:wrap; gap:14px}
+}
+@media (max-width:760px){
+  .hero{align-content:center}
+  .hero-cue{display:none}
+}
+
+/* ---- M2: every animated rule is disabled under reduced motion ---- */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:.01ms !important; animation-iteration-count:1 !important;
+    transition-duration:.01ms !important; scroll-behavior:auto !important;
+  }
+  .cta:hover{transform:none}
+}
+```
+
+═══════════════════════════════════════════════════════════════════════
+PART D — RUN, VERIFY, LIVE PREVIEW
+═══════════════════════════════════════════════════════════════════════
+
+Every check below is performable with ordinary browser tooling and `curl`. Where v1 asked for something an agent cannot actually do, it has been replaced with a DOM or HTTP assertion. Report the observed value for each numbered step — not "done", the value.
+
+1. Create every file. `npm install`.
+
+2. `npx tsc --noEmit` — zero errors.
+
+3. `npm run build`. Record the `/` route's First Load JS. Expected 130–145 kB. A figure in the hundreds of kB means the dynamic split failed (PART B BUG 1's sibling — check that `PaperFieldClient.tsx` starts with `"use client"`). Report the number.
+
+4. Start the dev server as a BACKGROUND / long-running process so it outlives your reply. **Never run `next build` after starting the dev server** — it overwrites `.next/` while the dev server is still serving from it and every `/_next/static/chunks/*` request starts returning 404. Use `npx tsc --noEmit` to type-check instead.
+
+5. `curl -sI http://localhost:3000/` returns 200.
+
+6. TIER 3 — served HTML, no browser involved:
+   ```
+   curl -s http://localhost:3000/ | grep -c "paper-static__sheet"     # expect 5
+   curl -s http://localhost:3000/ | grep -c "How this is paid for"    # expect >= 1
+   curl -s http://localhost:3000/ | grep -c "Information, not legal advice"
+   curl -s http://localhost:3000/ | grep -ci "opacity:0"              # expect 0
+   curl -s http://localhost:3000/ | grep -c "noindex"                 # expect >= 1
+   ```
+   All five must pass. The fourth is the whole no-JS strategy (BUG 16); the fifth is the `noindex` requirement.
+
+7. TIER 1 — in the browser at ≥1024px wide:
+   - `document.querySelectorAll(".hero-stage canvas").length === 1`
+   - `document.querySelectorAll(".paper-static").length === 0`
+   - `getComputedStyle(document.querySelector(".hero-title")).opacity === "1"` at scroll 0 **and** after 3 seconds. The `<h1>` is the LCP element and must never be hidden.
+
+8. SCROLL VERIFICATION. Compute the pin's scroll positions as `scrollY = pct * PIN_VIEWPORTS * innerHeight`. `scrub: 1` plus Lenis means the rendered frame lags the scroll position, so after each `window.scrollTo` **wait 1500 ms for the scrub to settle** before screenshotting. Capture and read back four frames:
+   - 0%: one visibly creased sheet at a three-quarter angle (about −35°), printing not yet legible
+   - 25%: creases relaxing, faint printing beginning to appear
+   - 50%: a flat, fully printed document facing the viewer, seal ring visible
+   - 85%: five distinct documents in a fanned arc, legend row visible
+   If the 0% and 85% frames look identical, the handle is not reaching the scene — go to PART B BUG 1.
+
+9. COLOUR VERIFICATION (BUG 4). At 50%, sample a pixel in the sheet's **blank right margin** — roughly 40% of the sheet's on-screen width to the right of centre, clear of the printed column and the seal ring. Do NOT sample the centre: at p = 0.5 the centre lands inside ruled line 9 and reads about #3E4A66, which is correct and would look like a failure. Expected within ±3 per channel of **#FAFAFB** in light theme. #F4F4F5 means the `#include` is missing; #FDFDFD means a double conversion.
+
+10. PIN VERIFICATION (BUG 10 / BUG 11). At 40% through the pin:
+    ```
+    const r = document.querySelector(".hero-stage canvas").getBoundingClientRect();
+    // r.top within 1px of 0, and r.height > 0
+    ```
+
+11. TIER 2, both routes in:
+    - Emulate `prefers-reduced-motion: reduce`, reload: `document.querySelectorAll("canvas").length === 0`, `document.querySelectorAll(".paper-static").length === 1`, and the hero does not pin (`document.querySelectorAll(".pin-spacer").length === 0`).
+    - Resize to 400px wide, reload: same three assertions.
+
+12. CONTEXT LEAK (BUG 18). Toggle reduced-motion emulation on, then off, then on again — three switches is enough to expose a leak. After each switch assert the canvas count is 0 / 1 / 0, and confirm the console never logs "Too many active WebGL contexts".
+
+13. THEME. Click the toggle. Assert `document.documentElement.getAttribute("data-clt-theme")` flips, that `localStorage["clt-theme"]` persists across a reload with no flash of the wrong theme, and that the canvas clear colour follows — sample a background pixel outside the sheet: light **#F6F6F7**, dark **#12151C**. A mismatch here is BUG 14.
+
+14. FOCUS AND TARGETS (A2 / A3). Tab through the page. Every interactive element must show a visible 2px navy outline — Lighthouse does not audit this, so check it by eye. Then assert no interactive target is under 44px tall:
+    ```
+    [...document.querySelectorAll("a, button")]
+      .filter(el => el.getBoundingClientRect().height < 44)
+    // expect an empty array
+    ```
+
+15. ANCHORS (BUG 19). Load `http://localhost:3000/#disclosure` directly. The page must land on the disclosure section, not at the top.
+
+16. Run Lighthouse on mobile. Accessibility must be 100; Performance ≥ 85. Report both. Then run axe-core on **both themes** — the live site's actual bar is 0 critical and 0 serious across light and dark, and Lighthouse covers only a fraction of that ruleset. Report the axe counts too.
+
+17. Write README.md: what this is (a `noindex` outreach asset, not a marketing surface), that it is a local prototype and NOT deployed, the target host from section 2, install steps, every constant in `lib/scrollPhases.ts` and what it controls, and the measured numbers from steps 3, 9, 13 and 16.
+
+18. End your reply with these six explanations:
+    a. how the crumple-to-flat effect works, and why the noise is ridged rather than fBm
+    b. how the five instances are placed, and why the seed is multiplied by `uFan`
+    c. how the document is drawn with no texture at all
+    d. how the single ScrollTrigger drives the scene, the camera and the DOM together
+    e. how drag stays independent of scroll, and why the decay is gated and dt-normalised
+    f. which constants to tune for visual changes, and which to leave alone
+
+19. As the VERY LAST line of your reply — after everything else — print the live URL as a clickable Markdown link on its own line, with a clear marker and nothing after it:
+
+    ▶ Live preview: [http://localhost:3000](http://localhost:3000)
+
+No closing summary, no farewell. The link is the final character of your reply.
+
+If the dev server fails to start, fix the root cause before ending your reply. Never hand back a dead URL. Acceptable fallback for a port collision only: `npm run dev -- -p 3001`, with the printed URL updated to match.
+
+Build everything now. Pass the handle as `fieldRef`, never as `ref`. Keep the crease multiplier at 0.06. Keep the seed multiplied by `uFan`. Keep `#include <colorspace_fragment>` last. Keep `frustumCulled = false`. Do not merge `dragYaw` into `baseYaw`. Do not change the phase windows. Do not add a binary asset. Do not touch the existing WordPress site.
